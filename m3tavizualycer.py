@@ -10,7 +10,39 @@ if BASE_DIR not in sys.path:
 from db_manager_updated import DBManager
 from plugin_manager import PluginManager
 from plugins.gui_stream_base import apply_dark_theme
+from flask import jsonify, request
+from json2orm_3d_gamaqr_indexhash import Json2Orm3DGamaQRIndexHash, build_utc_seed
 
+
+def collect_mod2_3_nodes(node: dict, step: int = 0, depth: int = 0, max_depth: int = 32, visited: set | None = None, out: list | None = None) -> list[dict]:
+    if visited is None:
+        visited = set()
+    if out is None:
+        out = []
+
+    node_id = str(node.get("id") or f"dom_{depth}_{step}")
+    if depth > max_depth or node_id in visited:
+        return out
+
+    visited.add(node_id)
+    if step % 3 == 2:
+        out.append(
+            {
+                "step": step,
+                "depth": depth,
+                "id": node_id,
+                "tag": str(node.get("tag") or "node"),
+                "qr_anchor_index": (step // 3) % 6,
+                "attrs": node.get("attrs", {}),
+            }
+        )
+
+    next_step = step + 1
+    for child in node.get("children") or []:
+        collect_mod2_3_nodes(child, step=next_step, depth=depth + 1, max_depth=max_depth, visited=visited, out=out)
+        next_step += 1
+
+    return out
 
 class MetavisualizerApp:
     """
