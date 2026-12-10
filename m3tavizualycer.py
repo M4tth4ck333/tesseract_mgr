@@ -2,7 +2,8 @@ import os
 import sys
 import tkinter as tk
 from tkinter import ttk
-
+import datetime
+from typing import Any
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -13,7 +14,40 @@ from plugins.gui_stream_base import apply_dark_theme
 from flask import jsonify, request
 from json2orm_3d_gamaqr_indexhash import Json2Orm3DGamaQRIndexHash, build_utc_seed
 
+def dom_mod2_3_to_3d_records(
+    dom_root: dict[str, Any],
+    converter: Json2Orm3DGamaQRIndexHash,
+    ipv8_addr: str | None = None,
+    utc_dt: datetime.datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Wandelt ausgewählte DOM-Knoten (step % 3 == 2) in 3D-/GamaQR-/Seed-Payloads um."""
+    selected = collect_mod2_3_nodes(dom_root)
+    records: list[dict[str, Any]] = []
 
+    for idx, entry in enumerate(selected):
+        qr_idx = int(entry.get("qr_anchor_index", 0))
+        depth = int(entry.get("depth", 0))
+        weight = min(1.0, max(0.05, (depth + 1) / 10.0))
+
+        item = {
+            "id": entry["id"],
+            "cell_id": f"QR-0{qr_idx + 1}:{entry['tag']}",
+            "orm_model": "NodeGraphNode",
+            "weight": weight,
+            "step": entry["step"],
+            "depth": depth,
+            "qr_anchor_index": qr_idx,
+            "attrs": entry.get("attrs", {}),
+        }
+        rec = converter.convert_item(
+            item=item,
+            index=idx,
+            ipv8_addr=ipv8_addr,
+            utc_dt=utc_dt,
+        )
+        records.append(converter.to_orm_payload(rec))
+
+    return records
 def collect_mod2_3_nodes(node: dict, step: int = 0, depth: int = 0, max_depth: int = 32, visited: set | None = None, out: list | None = None) -> list[dict]:
     if visited is None:
         visited = set()
