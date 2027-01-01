@@ -222,14 +222,8 @@ python app.py
 * `GET /health` — Service-Status prüfen.
 * `GET /api/reports` — `CodeAnalysisReport`-Einträge abrufen.
 * Query-Parameter: `?severity=` (optional), `?status=` (optional).
-
-
 * `PATCH /api/reports/<id>/status` — Status eines Reports aktualisieren (`{"status": "Open" | "Triaged" | "Resolved" | "Ignored"}`).
 * `GET /api/scene/3d` — 3D-Records (DOM `mod 2/3`, optionaler Emulator- & RISC-V-State aus `SpatialEmulationBridge`) inkl. `GamaQR`, `index_hash`, `base64XCRC64.md5%UTC.seed` und
 * Qiskit-Hook-Status abrufen.
 * Query-Parameter: `?ipv8=` (optional, nicht-leerer Peer-Filter), `?utc=` (optional, ISO-8601-Zeitstempel), `?limit=` (optional, `1..2000`, Default `250`),
 *  `?offset=` (optional, `>= 0`, Default `0`).
-
-
-
-```
