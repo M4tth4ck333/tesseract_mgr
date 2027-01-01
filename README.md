@@ -6,17 +6,19 @@
 
 ## 1. Systemarchitektur (Flask-Zustand)
 
-* **Flask-App (`app.py`):** Zentraler HTTP-/JSON-Einstiegspunkt ohne Plugin-Verzeichnis oder Tkinter-Zwang. Verwaltet eine gemeinsame `DBManager`-Instanz und liefert Reports, Status-Updates sowie 3D-/Polygon-Szenen inklusive Seed- und QR-/Zeta-Daten.
-* **Persistenz & Graph-Knoten (`db_manager_updated.py`):** Definiert `Scan`, `WordlistEntry`, `ExploitEntry` und `CodeAnalysisReport` über SQLAlchemy sowie `NodeGraphNode` mit JSONPath-Traversal (`$.matrix.coordinates`, `$.matrix.quantum_state`) und optionaler C-FFI-Brücke (`ctypes`).
-* **Konverter & Signatur (`json2orm_3d_gamaqr_indexhash.py`):** Übersetzt JSON-/Telemetrie-Einträge in 3D-Koordinaten, Gamma-quantisierte `GQR-...`-Signaturen, `index_hash`-Werte und den **`base64XCRC64.md5%UTC.seed`**.
-* **MetaKernel (Multipath + IPv8):** Bündelt Streams (`zmap`, `etherape`, DOM/Reports, XAI/AR, Qiskit) über multiple Pfade und IPv8-Identitäten (`ipv8://<peer_id>/...`), reproduzierbar über den UTC-Seed.
-* **XAI, AR & Qiskit-Hook:** XAI-Attributionen und AR-Overlays heben relevante Polygon-Zellen und Stränge im Raum hervor; Qiskit greift on-demand auf kompakte Subgraphen zu.
+- **Flask-App (`app.py`):** Zentraler HTTP-/JSON-Einstiegspunkt ohne Plugin-Verzeichnis oder Tkinter-Zwang. Verwaltet eine gemeinsame `DBManager`-Instanz, registriert `scene_blueprint.py` und liefert Reports, Status-Updates sowie 3D-/Polygon-Szenen inklusive Seed- und QR-/Zeta-Daten.
+- **3D-Szenen-Blueprint (`scene_blueprint.py` + `api/scene`):** Kombiniert statische Defaults aus `api/scene`, die `2mod3.py`-Traversierung (`step % 3 == 2`) und `SpatialEmulationBridge` (Emulator- und RISC-V-Zustände) unter `GET /api/scene/3d`.
+- **Persistenz & Graph-Knoten (`db_mgr.py`):** Definiert `Scan`, `WordlistEntry`, `ExploitEntry` und `CodeAnalysisReport` über SQLAlchemy sowie `report_to_node_data()` für session-sichere `NodeGraphNode`-Payloads (`$.matrix.coordinates`, `$.matrix.quantum_state`) und optionale C-FFI-Brücken (`ctypes`).
+- **DOM-Traversierung (`2mod3.py`):** Rekursive Traversierung (`traverse_dom_mod2_3`, `DomMod3Hit`) mit Trigger bei `step % 3 == 2` und Zuordnung auf einen der 6 QR-Anker.
+- **Konverter & Signatur (`json2orm_3d_gamaqr_indexhash.py`):** Übersetzt JSON-/Telemetrie-Einträge in 3D-Koordinaten, Gamma-quantisierte `GQR-...`-Signaturen, `index_hash`-Werte und den **`base64XCRC64.md5%UTC.seed`**.
+- **MetaKernel (Multipath + IPv8):** Bündelt Streams (`zmap`, `etherape`, DOM/Reports, XAI/AR, Qiskit) über multiple Pfade und IPv8-Identitäten (`ipv8://<peer_id>/...`), reproduzierbar über den UTC-Seed.
+- **XAI, AR & Qiskit-Hook:** XAI-Attributionen und AR-Overlays heben relevante Polygon-Zellen und Stränge im Raum hervor; Qiskit greift on-demand auf kompakte Subgraphen zu. *(Hinweis: `PyReact` ist als Frontend-/Client-Schicht vorgesehen und noch nicht direkt in `app.py` eingebettet.)*
 
 ---
 
 ## 2. DOM-Polygon-Gitter, Gaußsche Zahlen $\mathbb{Z}[i]$, $\Gamma$ & Zeta-Matrizen
 
-Jede der **6 QR-Zellen** (`QR-01` bis `QR-06`, Version 1 = $21 \times 21$) dient als Polygon-Anker im DOM-Gitter. Aus besetzten Gittermodulen $(r, c)$ mit Zentrum $(10, 10)$ folgt die komplexe Gaußsche Koordinate $w_{r,c} = (c - 10) + i(10 - r) \in \mathbb{Z}[i]$ und daraus eine $3 \times 3$-Zeta-Matrix $Z^{(k)} \in \mathbb{C}^{3 \times 3}$ mit Gamma-Gewichtung $\Gamma(\cdot)$:
+Jede der **6 QR-Zellen** (`QR-01` bis `QR-06`, Nominell $21 \times 21$) dient als Polygon-Anker im DOM-Gitter. Aus besetzten Gittermodulen $(r, c)$ mit Zentrum $(10, 10)$ folgt die komplexe Gaußsche Koordinate $w_{r,c} = (c - 10) + i(10 - r) \in \mathbb{Z}[i]$ und daraus eine $3 \times 3$-Matrix $Z^{(k)} \in \mathbb{C}^{3 \times 3}$ mit Gamma-Gewichtung $\Gamma(\cdot)$ *(heuristischer Raum-/Spektralkernel, kein klassischer $\zeta$-Beweis)*:
 
 $$Z^{(k)}_{p,q} = \sum_{m=1}^{N_k} \frac{\Gamma\bigl(s_{p,q} + \tfrac{m}{10}\bigr)}{\left\vert{}w_m^{(k)}\right\vert{}^{\sigma_{p,q} + i t_{p,q}}} \, e^{i\,\arg(w_m^{(k)})}$$
 
@@ -31,7 +33,9 @@ $$Z^{(k)}_{p,q} = \sum_{m=1}^{N_k} \frac{\Gamma\bigl(s_{p,q} + \tfrac{m}{10}\big
 
 ---
 
-## 3. Die 6 QR-Code-Matrizen ($21 \times 21$)
+## 3. Die 6 Anker-Matrizen ($21 \times 21$)
+
+*Hinweis: Die folgenden Blöcke sind heuristische/dekorative Anker-Masken für das Polygon-Gitter und ersetzen keine ISO/IEC-18004-konformen QR-Finder-Patterns.*
 
 ### QR-01 (`3+2i`)
 
@@ -57,154 +61,3 @@ $$Z^{(k)}_{p,q} = \sum_{m=1}^{N_k} \frac{\Gamma\bigl(s_{p,q} + \tfrac{m}{10}\big
 ██░░██░░██░░██░░░░████
 ██░░░░░░██░░██░░██░░██
 ██████████████░░████░░
-
-```
-
-### QR-02 (`-4+3i`)
-
-```text
-██████████████░░██░░██
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░██░░██
-░░░░░░░░░░░░░░░░░░░░░░
-░░████░░██░░████░░██░░
-████░░░░██░░░░████░░░░
-░░██░░████░░██░░░░████
-████░░░░██░░████░░██░░
-░░████░░░░██░░░░████░░
-░░░░░░░░░░░░░░░░░░░░░░
-██████████████░░████░░
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░████░░
-
-```
-
-### QR-03 (`5-2i`)
-
-```text
-██████████████░░██░░██
-██░░░░░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░░░░░██░░██░░██░░░░
-██████████████░░██░░██
-░░░░░░░░░░░░░░░░░░░░░░
-████░░████░░██░░░░████
-░░██░░░░████░░████░░░░
-████░░██░░░░██░░░░████
-░░████░░████░░████░░░░
-████░░░░░░██░░░░████░░
-░░░░░░░░░░░░░░░░░░░░░░
-██████████████░░████░░
-██░░░░░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░░░░░██░░██░░██░░░░
-██████████████░░████░░
-
-```
-
-### QR-04 (`-2-5i`)
-
-```text
-██████████████░░██░░██
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░██░░██
-░░░░░░░░░░░░░░░░░░░░░░
-░░██░░████░░████░░░░██
-████░░░░██░░░░████░░██
-░░████░░██░░░░██░░████
-████░░░░████░░░░████░░
-░░██░░░░██░░████░░░░██
-░░░░░░░░░░░░░░░░░░░░░░
-██████████████░░████░░
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░████░░
-
-```
-
-### QR-05 (`1+6i`)
-
-```text
-██████████████░░██░░██
-██░░░░░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░░░░░██░░██░░██░░░░
-██████████████░░██░░██
-░░░░░░░░░░░░░░░░░░░░░░
-████░░░░████░░██░░████
-░░████░░██░░░░████░░░░
-████░░████░░░░██░░░░██
-░░██░░░░████░░████░░██
-████░░██░░░░██░░░░████
-░░░░░░░░░░░░░░░░░░░░░░
-██████████████░░████░░
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░████░░
-
-```
-
-### QR-06 (`-6-1i`)
-
-```text
-██████████████░░██░░██
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░██░░██
-░░░░░░░░░░░░░░░░░░░░░░
-░░████░░░░████░░████░░
-████░░████░░░░██░░░░██
-░░██░░░░████░░░░████░░
-████░░██░░░░████░░░░██
-░░████░░░░██░░░░████░░
-░░░░░░░░░░░░░░░░░░░░░░
-██████████████░░████░░
-██░░░░░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░██░░██░░██░░░░████
-██░░██░░██░░██░░██░░░░
-██░░░░░░██░░██░░░░████
-██████████████░░████░░
-
-```
-
----
-
-## 4. Start & API-Endpunkte (Flask)
-
-```bash
-python app.py
-
-```
-
-* `GET /health` — Service-Status prüfen.
-* `GET /api/reports` — `CodeAnalysisReport`-Einträge abrufen (optional `?severity=` und `?status=`).
-* `PATCH /api/reports/<id>/status` — Status eines Reports aktualisieren (`{"status": "Triaged"}`).
-* `GET /api/scene/3d` — 3D-Records inkl. `GamaQR`, `index_hash`, `base64XCRC64.md5%UTC.seed` und Qiskit-Hook-Status abrufen (optional `?ipv8=`).
