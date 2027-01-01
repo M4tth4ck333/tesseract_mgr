@@ -1,16 +1,34 @@
-tesseract_mgr/
-├── pyproject.toml
-├── README.md
-├── api/
-│   └── scene/
-│       └── 3d.json
-└── src/
-    └── tesseract_mgr/
-        ├── __init__.py
-        ├── app.py
-        ├── db_mgr.py
-        ├── dom_mod3.py          # aus 2mod3.py (sauberer Modulname ohne führende Ziffer)
-        ├── converter.py         # aus json2orm_3d_gamaqr_indexhash.py
-        ├── emulation_bridge.py  # SpatialEmulationBridge
-        ├── scene_blueprint.py
-        └── visualizer.py        # optionaler Tkinter/PyOpenGL/Matplotlib-Client
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tesseract-mgr"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "flask>=3.0",
+    "sqlalchemy>=2.0",
+]
+
+[project.optional-dependencies]
+viz = ["matplotlib>=3.8", "PyOpenGL>=3.1"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+            
+            tesseract_mgr/  ├── pyproject.toml
+                            ├── README.md
+                            ├── api/
+                            │   └── scene/
+                            │       └── 3d.json
+                            └── src/
+                                └── tesseract_mgr/
+                                    ├── __init__.py
+                                    ├── app.py
+                                    ├── db_mgr.py
+                                    ├── dom_mod3.py          # aus 2mod3.py (sauberer Modulname ohne führende Ziffer)
+                                    ├── converter.py         # aus json2orm_3d_gamaqr_indexhash.py
+                                    ├── emulation_bridge.py  # SpatialEmulationBridge
+                                    ├── scene_blueprint.py
+                                    └── visualizer.py        # optionaler Tkinter/PyOpenGL/Matplotlib-Client     '''
