@@ -1,224 +1,135 @@
-import os
-import sys
-import tkinter as tk
-from tkinter import ttk
+from __future__ import annotations
+
 import datetime
 from typing import Any
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-if BASE_DIR not in sys.path:
-    sys.path.insert(0, BASE_DIR)
 
-from db_manager_updated import DBManager
-from plugin_manager import PluginManager
-from plugins.gui_stream_base import apply_dark_theme
-from flask import jsonify, request
+from flask import Blueprint, current_app, jsonify, request
+
 from json2orm_3d_gamaqr_indexhash import Json2Orm3DGamaQRIndexHash, build_utc_seed
+from m3tavizualycer import dom_mod2_3_to_3d_records
+from spatial_emulation_bridge import SpatialEmulationBridge
 
-def dom_mod2_3_to_3d_records(
-    dom_root: dict[str, Any],
-    converter: Json2Orm3DGamaQRIndexHash,
-    ipv8_addr: str | None = None,
-    utc_dt: datetime.datetime | None = None,
-) -> list[dict[str, Any]]:
-    """Wandelt ausgewählte DOM-Knoten (step % 3 == 2) in 3D-/GamaQR-/Seed-Payloads um."""
-    selected = collect_mod2_3_nodes(dom_root)
-    records: list[dict[str, Any]] = []
+scene_bp = Blueprint("scene", __name__, url_prefix="/api")
 
-    for idx, entry in enumerate(selected):
-        qr_idx = int(entry.get("qr_anchor_index", 0))
-        depth = int(entry.get("depth", 0))
-        weight = min(1.0, max(0.05, (depth + 1) / 10.0))
 
-        item = {
-            "id": entry["id"],
-            "cell_id": f"QR-0{qr_idx + 1}:{entry['tag']}",
-            "orm_model": "NodeGraphNode",
-            "weight": weight,
-            "step": entry["step"],
-            "depth": depth,
-            "qr_anchor_index": qr_idx,
-            "attrs": entry.get("attrs", {}),
-        }
-        rec = converter.convert_item(
-            item=item,
-            index=idx,
-            ipv8_addr=ipv8_addr,
-            utc_dt=utc_dt,
-        )
-        records.append(converter.to_orm_payload(rec))
+def _parse_utc_param(raw_utc: str | None) -> datetime.datetime:
+    if not raw_utc:
+        return datetime.datetime.now(datetime.timezone.utc)
+    normalized = raw_utc.strip()
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    parsed = datetime.datetime.fromisoformat(normalized)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.astimezone(datetime.timezone.utc)
 
-    return records
-def collect_mod2_3_nodes(node: dict, step: int = 0, depth: int = 0, max_depth: int = 32, visited: set | None = None, out: list | None = None) -> list[dict]:
-    if visited is None:
-        visited = set()
-    if out is None:
-        out = []
 
-    node_id = str(node.get("id") or f"dom_{depth}_{step}")
-    if depth > max_depth or node_id in visited:
-        return out
+def _get_converter() -> Json2Orm3DGamaQRIndexHash:
+    converter = current_app.config.get("SCENE_CONVERTER")
+    if isinstance(converter, Json2Orm3DGamaQRIndexHash):
+        return converter
+    converter = Json2Orm3DGamaQRIndexHash()
+    current_app.config["SCENE_CONVERTER"] = converter
+    return converter
 
-    visited.add(node_id)
-    if step % 3 == 2:
-        out.append(
-            {
-                "step": step,
-                "depth": depth,
-                "id": node_id,
-                "tag": str(node.get("tag") or "node"),
-                "qr_anchor_index": (step // 3) % 6,
-                "attrs": node.get("attrs", {}),
-            }
-        )
 
-    next_step = step + 1
-    for child in node.get("children") or []:
-        collect_mod2_3_nodes(child, step=next_step, depth=depth + 1, max_depth=max_depth, visited=visited, out=out)
-        next_step += 1
+def _default_dom_root() -> dict[str, Any]:
+    db_manager = current_app.config.get("DB_MANAGER")
+    if db_manager is not None and hasattr(db_manager, "get_dom_tree"):
+        tree = db_manager.get_dom_tree()
+        if isinstance(tree, dict):
+            return tree
+    return {
+        "id": "root",
+        "tag": "document",
+        "children": [
+            {"id": "n1", "tag": "section", "children": []},
+            {"id": "n2", "tag": "mesh", "children": []},
+            {"id": "n3", "tag": "kernel", "children": []},
+        ],
+    }
 
-    return out
 
-class MetavisualizerApp:
-    """
-    Hauptanwendung des Tesseract Metavisualizers.
-    Verwaltet GUI-Tabs, Plugins, zentrale DB-Anbindung und den Einstieg
-    in die 3D-Multicell-Visualisierung (PyOpenGL, XAI, AR, MetaKernel, Qiskit).
-    """
+@scene_bp.get("/scene/3d")
+def get_scene_3d():
+    ipv8_filter = request.args.get("ipv8", type=str)
+    if ipv8_filter is not None:
+        ipv8_filter = ipv8_filter.strip()
+        if not ipv8_filter:
+            return jsonify({"error": "Query-Parameter 'ipv8' darf nicht leer sein."}), 400
 
-    def __init__(self, root: tk.Tk, db_manager: DBManager | None = None):
-        self.root = root
-        self.root.title("Tesseract Metavisualizer")
-        self.root.geometry("1120x780")
+    try:
+        utc_dt = _parse_utc_param(request.args.get("utc", type=str))
+    except ValueError:
+        return jsonify({"error": "Ungültiger 'utc'-Parameter (ISO-8601 erwartet)."}), 400
 
-        apply_dark_theme(self.root)
+    limit = request.args.get("limit", default=250, type=int)
+    offset = request.args.get("offset", default=0, type=int)
+    if limit is None or offset is None or limit < 1 or limit > 2000 or offset < 0:
+        return jsonify({"error": "Ungültige Pagination ('limit' 1..2000, 'offset' >= 0)."}), 400
 
-        self.db_manager = db_manager if db_manager is not None else DBManager()
-        self.plugin_manager = PluginManager()
+    converter = _get_converter()
+    bridge = SpatialEmulationBridge(converter=converter, ipv8_addr=ipv8_filter)
 
-        self.notebook = ttk.Notebook(self.root)
-        self.notebook.pack(fill=tk.BOTH, expand=True)
+    dom_records = dom_mod2_3_to_3d_records(
+        dom_root=_default_dom_root(),
+        converter=converter,
+        ipv8_addr=ipv8_filter,
+        utc_dt=utc_dt,
+    )
 
-        self.placeholder_labels: dict[str, tk.Label] = {}
-        self._create_tabs()
-        self._load_and_integrate_plugins()
+    records: list[dict[str, Any]] = list(dom_records)
 
-        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-
-        # Optional: Regelmäßiges Update für Plugins/Streams aktivieren
-        # self.root.after(5000, self._periodic_plugin_update)
-
-    def _create_placeholder_tab(self, key: str, tab_title: str, heading: str, subtitle: str) -> ttk.Frame:
-        frame = ttk.Frame(self.notebook, style="TFrame")
-        self.notebook.add(frame, text=tab_title)
-
-        header = tk.Label(
-            frame,
-            text=heading,
-            foreground="#00FFCC",
-            background="#222222",
-            font=("Consolas", 15, "bold"),
-        )
-        header.pack(pady=(45, 10))
-
-        body = tk.Label(
-            frame,
-            text=subtitle,
-            foreground="#00FF00",
-            background="#222222",
-            font=("Consolas", 11),
-            wraplength=860,
-            justify="center",
-        )
-        body.pack(pady=8)
-        self.placeholder_labels[key] = body
-        return frame
-
-    def _create_tabs(self):
-        """Erstellt die Grund-Tabs im Metavisualizer."""
-        # 1. 3D-DOM-Multicell / OSI & Knotentheorie (PyOpenGL + XAI + AR + Qiskit-Hook)
-        self.overview_frame = self._create_placeholder_tab(
-            key="overview",
-            tab_title="3D Multicell / OSI",
-            heading="PyOpenGL 3D-DOM-Multicell-Visualizer (XAI / AR / Knotentheorie)",
-            subtitle=(
-                "Geplant: 3D-Multicells & Röhren (Traffic-Raten aus etherape, Scan-Treffer aus zmap), "
-                "XAI-Attributionen, AR-Overlay, MetaKernel-Multipath (IPv8 + base64XCRC64.md5%UTC.seed) "
-                "und Qiskit-Subgraph-Analyse."
-            ),
-        )
-
-        # 2. Netzwerk-Scans (zmap / etherape / IPv8)
-        self.scan_frame = self._create_placeholder_tab(
-            key="scans",
-            tab_title="Netzwerk-Scans",
-            heading="Netzwerk-Scans & Live-Telemetrie",
-            subtitle=(
-                "Steuerung und Korrelation von zmap-Scans, etherape-Flüssen und IPv8-Endpunkten "
-                "über den MetaKernel-Gateway."
-            ),
-        )
-
-        # 3. Modul-Manager
-        self.module_frame = self._create_placeholder_tab(
-            key="modules",
-            tab_title="Modul-Manager",
-            heading="Modul- & Plugin-Verwaltung",
-            subtitle="Verwaltung der Tesseract-Module, Solver-Backends (klassisch / Qiskit) und Plugins.",
-        )
-
-        # 4. System-Log (Jan's Eye Reports wird dynamisch als weiterer Tab ergänzt)
-        self.log_frame = self._create_placeholder_tab(
-            key="logs",
-            tab_title="System-Log",
-            heading="System-Logs & Stream-Status",
-            subtitle="Anzeige von System-, Multipath- und Seed-Logs.",
-        )
-
-    def _attach_db_manager(self, plugin):
-        """Reicht die zentrale DBManager-Instanz an ein Plugin weiter, falls unterstützt."""
-        if hasattr(plugin, "set_db_manager") and callable(plugin.set_db_manager):
-            plugin.set_db_manager(self.db_manager)
-        elif hasattr(plugin, "db_manager"):
-            plugin.db_manager = self.db_manager
-
-    def _load_and_integrate_plugins(self):
-        """Lädt Plugins und integriert ihre GUIs als neue Tabs."""
-        self.plugin_manager.load_plugins()
-
-        jan_eye_viewer_plugin = self.plugin_manager.get_plugin("Jan's Eye Reports")
-        if jan_eye_viewer_plugin:
-            self._attach_db_manager(jan_eye_viewer_plugin)
-            plugin_gui_frame = jan_eye_viewer_plugin.create_gui(self.notebook)
-            self.notebook.add(plugin_gui_frame, text=jan_eye_viewer_plugin.name)
-            jan_eye_viewer_plugin.run()
-            print(f"'{jan_eye_viewer_plugin.name}' Plugin-Tab hinzugefügt und gestartet.")
-        else:
-            print(
-                "WARNUNG: 'Jan's Eye Reports' Plugin nicht gefunden. "
-                "Stellen Sie sicher, dass 'plugins/jan_eye_report_viewer.py' existiert."
+    emulator = current_app.config.get("ACTIVE_EMULATOR")
+    if emulator is not None:
+        records.append(
+            bridge.record_from_emulator(
+                emulator=emulator,
+                index=len(records),
+                utc_dt=utc_dt,
             )
+        )
 
-    def _periodic_plugin_update(self):
-        """Führt regelmäßige Updates für aktive Plugins aus."""
-        for plugin in getattr(self.plugin_manager, "plugins", {}).values():
-            if hasattr(plugin, "periodic_update") and callable(plugin.periodic_update):
-                plugin.periodic_update()
-        self.root.after(5000, self._periodic_plugin_update)
+    rv_state = current_app.config.get("ACTIVE_RV_STATE")
+    if isinstance(rv_state, dict):
+        records.append(
+            bridge.record_from_rv_vm(
+                vm_name=str(rv_state.get("vm_name", "rv32_core")),
+                pc=int(rv_state.get("pc", 0)),
+                ticks=int(rv_state.get("ticks", 0)),
+                halted=bool(rv_state.get("halted", False)),
+                index=len(records),
+                utc_dt=utc_dt,
+            )
+        )
 
-    def on_close(self):
-        """Beendet Plugins sauber und schließt das Hauptfenster."""
-        plugins = getattr(self.plugin_manager, "plugins", {})
-        if isinstance(plugins, dict):
-            for plugin in plugins.values():
-                if hasattr(plugin, "stop") and callable(plugin.stop):
-                    try:
-                        plugin.stop()
-                    except Exception as exc:
-                        print(f"WARNUNG beim Stoppen von Plugin '{getattr(plugin, 'name', plugin)}': {exc}")
-        self.root.destroy()
+    if ipv8_filter:
+        records = [
+            r for r in records
+            if r.get("ipv8_addr") == ipv8_filter or ipv8_filter in str(r)
+        ]
 
+    total = len(records)
+    page = records[offset : offset + limit]
 
-if __name__ == "__main__":
-    root = tk.Tk()
-    app = MetavisualizerApp(root)
-    root.mainloop()    
+    seed_payload = build_utc_seed(
+        records=page,
+        ipv8_addr=ipv8_filter,
+        utc_dt=utc_dt,
+    )
+
+    qiskit_hook = current_app.config.get(
+        "QISKIT_HOOK_STATUS",
+        {"enabled": False, "subgraph_nodes": 0},
+    )
+
+    return jsonify(
+        {
+            "utc": utc_dt.isoformat(),
+            "ipv8_filter": ipv8_filter,
+            "pagination": {"total": total, "offset": offset, "limit": limit},
+            "seed": seed_payload,
+            "qiskit_hook": qiskit_hook,
+            "records": page,
+        }
+    )
