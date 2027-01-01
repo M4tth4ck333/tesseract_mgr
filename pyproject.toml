@@ -1,0 +1,16 @@
+tesseract_mgr/
+├── pyproject.toml
+├── README.md
+├── api/
+│   └── scene/
+│       └── 3d.json
+└── src/
+    └── tesseract_mgr/
+        ├── __init__.py
+        ├── app.py
+        ├── db_mgr.py
+        ├── dom_mod3.py          # aus 2mod3.py (sauberer Modulname ohne führende Ziffer)
+        ├── converter.py         # aus json2orm_3d_gamaqr_indexhash.py
+        ├── emulation_bridge.py  # SpatialEmulationBridge
+        ├── scene_blueprint.py
+        └── visualizer.py        # optionaler Tkinter/PyOpenGL/Matplotlib-Client
