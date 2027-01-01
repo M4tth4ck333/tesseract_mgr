@@ -1,0 +1,12 @@
+{
+  "seed": {
+    "utc": "2027-01-01T15:41:00Z",
+    "crc64": "0000000000000000",
+    "md5": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "ipv8_peer": null,
+  "anchors": [
+    { "qr_id": "QR-01", "polygon": "POLY-01", "gauss": [3, 2], "gamma": 0.8862269 }
+  ],
+  "qiskit_hook": { "enabled": false, "subgraph_nodes": 0 }
+}
