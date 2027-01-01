@@ -1,13 +1,14 @@
-import os
-import sys
+from __future__ import annotations
+
+from typing import Any
+
 from flask import Flask, jsonify, request
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-if BASE_DIR not in sys.path:
-    sys.path.insert(0, BASE_DIR)
+from .converter import Json2Orm3DGamaQRIndexHash
+from .db_mgr import DBManager, report_to_node_data
+from .scene_blueprint import scene_bp
 
-from db_manager_updated import DBManager, report_to_node_data
-from json2orm_3d_gamaqr_indexhash import Json2Orm3DGamaQRIndexHash
+ALLOWED_REPORT_STATUSES = {"Open", "Triaged", "Resolved", "Ignored"}
 
 
 def create_app(db_path: str | None = None) -> Flask:
@@ -18,6 +19,7 @@ def create_app(db_path: str | None = None) -> Flask:
 
     app.config["DB_MANAGER"] = db_manager
     app.config["CONVERTER_3D"] = converter
+    app.config["SCENE_CONVERTER"] = converter
 
     @app.get("/health")
     def health():
@@ -25,77 +27,50 @@ def create_app(db_path: str | None = None) -> Flask:
 
     @app.get("/api/reports")
     def list_reports():
-        severity = request.args.get("severity")
-        status = request.args.get("status")
+        severity = (request.args.get("severity") or "").strip().lower()
+        status = (request.args.get("status") or "").strip().lower()
 
         reports = db_manager.get_all_code_analysis_reports()
-        items = [report_to_node_data(r) for r in reports]
+        items: list[dict[str, Any]] = [
+            report if isinstance(report, dict) else report_to_node_data(report)
+            for report in reports
+        ]
 
         if severity:
-            items = [i for i in items if (i.get("severity") or "").lower() == severity.lower()]
+            items = [i for i in items if (i.get("severity") or "").lower() == severity]
         if status:
-            items = [i for i in items if (i.get("status") or "").lower() == status.lower()]
+            items = [i for i in items if (i.get("status") or "").lower() == status]
 
         return jsonify({"count": len(items), "reports": items})
 
     @app.patch("/api/reports/<int:report_id>/status")
     def update_report_status(report_id: int):
         payload = request.get_json(silent=True) or {}
-        new_status = payload.get("status")
-        if not new_status:
-            return jsonify({"error": "Missing 'status' in JSON body"}), 400
+        raw_status = payload.get("status")
+        if not isinstance(raw_status, str) or not raw_status.strip():
+            return jsonify({"error": "Missing or invalid 'status' in JSON body"}), 400
 
-        ok = db_manager.update_report_status(report_id, str(new_status))
+        new_status = raw_status.strip()
+        if new_status not in ALLOWED_REPORT_STATUSES:
+            return jsonify({"error": "Unsupported report status"}), 400
+
+        ok = db_manager.update_report_status(report_id, new_status)
         if not ok:
             return jsonify({"error": f"Report {report_id} not found or update failed"}), 404
 
         return jsonify({"id": report_id, "status": new_status})
 
-    @app.get("/api/scene/3d")
-    def scene_3d():
-        ipv8_addr = request.args.get("ipv8")
-        reports = db_manager.get_all_code_analysis_reports()
-
-        records = []
-        for idx, r in enumerate(reports):
-            raw = report_to_node_data(r)
-            severity_weight = {
-                "critical": 0.95,
-                "high": 0.75,
-                "medium": 0.5,
-                "low": 0.25,
-                "informational": 0.1,
-            }.get((r.severity or "").lower(), 0.4)
-
-            rec = converter.convert_item(
-                {
-                    "id": f"report_{r.id}",
-                    "cell_id": r.issue_type or "analysis",
-                    "weight": severity_weight,
-                    "orm_model": "CodeAnalysisReport",
-                    "file_path": r.file_path,
-                    "severity": r.severity,
-                    "status": r.status,
-                    "line_number": r.line_number,
-                },
-                index=idx,
-                ipv8_addr=ipv8_addr,
-            )
-            records.append(converter.to_orm_payload(rec))
-
-        scene_seed = records[0]["seed"] if records else ""
-        return jsonify(
-            {
-                "active_seed": scene_seed,
-                "count": len(records),
-                "records": records,
-                "qiskit_hook": {"enabled": False, "mode": "subgraph_on_demand"},
-            }
-        )
+    # /api/scene/3d wird über scene_bp bereitgestellt (DOM mod 2/3, Emulator/RISC-V & Seed)
+    app.register_blueprint(scene_bp)
 
     return app
 
 
 if __name__ == "__main__":
     flask_app = create_app()
-    flask_app.run(host="0.0.0.0", port=5000, debug=True)
+    try:
+        flask_app.run(host="0.0.0.0", port=5000, debug=True)
+    finally:
+        db_mgr = flask_app.config.get("DB_MANAGER")
+        if db_mgr is not None and hasattr(db_mgr, "close"):
+            db_mgr.close()
